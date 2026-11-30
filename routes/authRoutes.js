@@ -8,16 +8,15 @@ const router = express.Router();
 const sendEmail = require("../utils/sendEmail");
 const verifyToken = require("../middleware/verifyToken");
 const issueOtp = require("../utils/issueOtp");
+const normalizePhone = require("../utils/normalizePhone");
+const sendError = require("../utils/sendError");
 
 router.post("/login", async (req, res) => {
   try {
     const { identifier, password } = req.body;
 
     if (!identifier || !password) {
-      return res.status(400).json({
-        success: false,
-        message: "identifier and password are required",
-      });
+      return sendError(res, 400, "VALIDATION_ERROR", "identifier and password are required");
     }
 
     const id = identifier.trim().toLowerCase();
@@ -30,16 +29,13 @@ router.post("/login", async (req, res) => {
       : false;
 
     if (!passwordMatches) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid credentials",
-      });
+      return sendError(res, 401, "INVALID_CREDENTIALS", "Invalid credentials");
+    }
+    if (user.status === false) {
+      return sendError(res, 403, "ACCOUNT_INACTIVE", "This account is inactive");
     }
     if (!user.isVerified) {
-      return res.status(403).json({
-        success: false,
-        message: "Please verify your email before logging in",
-      });
+      return sendError(res, 403, "EMAIL_NOT_VERIFIED", "Please verify your email before logging in");
     }
     const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, {
       expiresIn: "1h",
@@ -59,30 +55,42 @@ router.post("/login", async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ success: false, message: "Server error" });
+    return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
 });
 router.post("/forgot-password", async (req, res) => {
   try {
     const { identifier } = req.body;
+    const deliveryMethod = req.body.deliveryMethod || "both";
 
-    // 1. Validation
-    if (!identifier) {
-      return res.status(400).json({
-        success: false,
-        message: "identifier (email or phone) is required",
-      });
+    if (!["email", "sms", "both"].includes(deliveryMethod)) {
+      return sendError(res, 400, "VALIDATION_ERROR", "deliveryMethod must be email, sms, or both");
+    }
+
+    // 1. Validate the identifier's format without revealing account existence
+    if (typeof identifier !== "string" || !identifier.trim()) {
+      return sendError(res, 400, "VALIDATION_ERROR", "identifier (email or phone) is required");
+    }
+
+    const id = identifier.trim();
+    const emailIsValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(id);
+    const normalizedPhone = normalizePhone(id);
+
+    if (!emailIsValid && !normalizedPhone) {
+      return sendError(res, 400, "VALIDATION_ERROR", "Enter a valid email address or phone number");
     }
 
     // 2. Find the user
-    const id = identifier.trim();
     const user = await User.findOne({
-      $or: [{ email: id.toLowerCase() }, { phone: id }],
+      $or: [
+        ...(emailIsValid ? [{ email: id.toLowerCase() }] : []),
+        ...(normalizedPhone ? [{ phone: normalizedPhone }] : []),
+      ],
     });
 
     // 3. If the user exists, create and "send" an OTP
         if (user) {
-      await issueOtp(user, "reset_password", "Your password reset code");
+      await issueOtp(user, "reset_password", "Your password reset code", deliveryMethod);
     }
 
     // 4. Same response whether or not the user exists
@@ -92,7 +100,7 @@ router.post("/forgot-password", async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ success: false, message: "Server error" });
+    return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
 });
 router.post("/reset-password", async (req, res) => {
@@ -101,16 +109,10 @@ router.post("/reset-password", async (req, res) => {
 
     // 1. Validation
     if (!identifier || !otp || !newPassword) {
-      return res.status(400).json({
-        success: false,
-        message: "identifier, otp and newPassword are required",
-      });
+      return sendError(res, 400, "VALIDATION_ERROR", "identifier, otp and newPassword are required");
     }
     if (newPassword.length < 8) {
-      return res.status(400).json({
-        success: false,
-        message: "newPassword must be at least 8 characters",
-      });
+      return sendError(res, 400, "VALIDATION_ERROR", "newPassword must be at least 8 characters");
     }
 
     // 2. Find the user
@@ -122,11 +124,7 @@ router.post("/reset-password", async (req, res) => {
     // 3. Find that user's OTP record
 const otpRecord = user ? await Otp.findOne({ userId: user._id, purpose: "reset_password" }) : null;
     // One generic error for every failure, so nothing leaks
-    const invalid = () =>
-      res.status(400).json({
-        success: false,
-        message: "Invalid or expired OTP",
-      });
+    const invalid = () => sendError(res, 400, "OTP_INVALID_OR_EXPIRED", "Invalid or expired OTP");
 
     if (!user || !otpRecord) return invalid();
 
@@ -157,7 +155,7 @@ const otpRecord = user ? await Otp.findOne({ userId: user._id, purpose: "reset_p
     });
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ success: false, message: "Server error" });
+    return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
 });
 router.post("/change-password", verifyToken, async (req, res) => {
@@ -166,40 +164,25 @@ router.post("/change-password", verifyToken, async (req, res) => {
 
     // 1. Validation
     if (!currentPassword || !newPassword) {
-      return res.status(400).json({
-        success: false,
-        message: "currentPassword and newPassword are required",
-      });
+      return sendError(res, 400, "VALIDATION_ERROR", "currentPassword and newPassword are required");
     }
     if (newPassword.length < 8) {
-      return res.status(400).json({
-        success: false,
-        message: "newPassword must be at least 8 characters",
-      });
+      return sendError(res, 400, "VALIDATION_ERROR", "newPassword must be at least 8 characters");
     }
     if (currentPassword === newPassword) {
-      return res.status(400).json({
-        success: false,
-        message: "newPassword must be different from the current password",
-      });
+      return sendError(res, 400, "VALIDATION_ERROR", "newPassword must be different from the current password");
     }
 
     // 2. Find the logged-in user (id came from the token)
     const user = await User.findById(req.userId);
     if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "User no longer exists",
-      });
+      return sendError(res, 401, "USER_NOT_FOUND", "User no longer exists");
     }
 
     // 3. Check the current password
     const matches = await bcrypt.compare(currentPassword, user.passwordHash);
     if (!matches) {
-      return res.status(400).json({
-        success: false,
-        message: "Current password is incorrect",
-      });
+      return sendError(res, 400, "CURRENT_PASSWORD_INVALID", "Current password is incorrect");
     }
 
     // 4. Save the new password
@@ -223,20 +206,28 @@ router.post("/change-password", verifyToken, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ success: false, message: "Server error" });
+    return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
 });
 router.post("/verify-email", async (req, res) => {
   try {
     const { email, otp } = req.body;
     if (!email || !otp) {
-      return res.status(400).json({ success: false, message: "email and otp are required" });
+      return sendError(res, 400, "VALIDATION_ERROR", "email and otp are required");
+    }
+
+    const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizedEmail)) {
+      return sendError(res, 400, "VALIDATION_ERROR", "A valid email address is required");
+    }
+    if (!/^\d{6}$/.test(String(otp))) {
+      return sendError(res, 400, "VALIDATION_ERROR", "otp must be a 6-digit code");
     }
 
     const invalid = () =>
-      res.status(400).json({ success: false, message: "Invalid or expired code" });
+      sendError(res, 400, "OTP_INVALID_OR_EXPIRED", "We couldn't verify that email and code. Check both and try again.");
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() });
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) return invalid();
 
     if (user.isVerified) {
@@ -263,19 +254,24 @@ router.post("/verify-email", async (req, res) => {
     return res.status(200).json({ success: true, message: "Email verified successfully" });
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ success: false, message: "Server error" });
+    return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
 });
 router.post("/resend-verification", async (req, res) => {
   try {
     const { email } = req.body;
+    const deliveryMethod = req.body.deliveryMethod || "both";
+
+    if (!["email", "sms", "both"].includes(deliveryMethod)) {
+      return sendError(res, 400, "VALIDATION_ERROR", "deliveryMethod must be email, sms, or both");
+    }
     if (!email) {
-      return res.status(400).json({ success: false, message: "email is required" });
+      return sendError(res, 400, "VALIDATION_ERROR", "email is required");
     }
 
     const user = await User.findOne({ email: email.trim().toLowerCase() });
     if (user && !user.isVerified) {
-      await issueOtp(user, "verify_email", "Verify your email");
+      await issueOtp(user, "verify_email", "Verify your email", deliveryMethod);
     }
 
     return res.status(200).json({
@@ -284,7 +280,7 @@ router.post("/resend-verification", async (req, res) => {
     });
   } catch (err) {
     console.error(err);
-    return res.status(500).json({ success: false, message: "Server error" });
+    return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
 });
 module.exports = router;

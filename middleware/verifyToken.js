@@ -1,14 +1,12 @@
 const jwt = require("jsonwebtoken");
+const sendError = require("../utils/sendError");
 
 function verifyToken(req, res, next) {
   const header = req.headers.authorization;
 
   // 1. The header must look like: Bearer <token>
   if (!header || !header.startsWith("Bearer ")) {
-    return res.status(401).json({
-      success: false,
-      message: "Access denied. No token provided",
-    });
+    return sendError(res, 401, "AUTH_TOKEN_REQUIRED", "Access denied. No token provided");
   }
 
   const token = header.split(" ")[1];
@@ -19,10 +17,7 @@ function verifyToken(req, res, next) {
     req.userId = decoded.userId; // remember who is calling
     next();                      // continue to the route
   } catch (err) {
-    return res.status(401).json({
-      success: false,
-      message: "Invalid or expired token",
-    });
+    return sendError(res, 401, "AUTH_TOKEN_INVALID", "Invalid or expired token");
   }
 }
 
