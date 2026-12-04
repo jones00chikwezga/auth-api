@@ -7,6 +7,27 @@ const verifyToken = require("../middleware/verifyToken");
 const sendError = require("../utils/sendError");
 const router = express.Router();
 
+function normalizeMeterNumbers(values) {
+  if (!Array.isArray(values)) return { error: "meternumbers must be an array of 11-digit strings" };
+  const meternumbers = values.map((value) => typeof value === "string" ? value.trim() : "");
+  if (meternumbers.some((value) => !/^\d{11}$/.test(value))) {
+    return { error: "each meternumbers entry must contain exactly 11 digits" };
+  }
+  if (new Set(meternumbers).size !== meternumbers.length) {
+    return { error: "meternumbers cannot contain duplicates" };
+  }
+  return { meternumbers };
+}
+
+async function meterNumbersInUse(meternumbers, excludeUserId) {
+  if (meternumbers.length === 0) return [];
+  const query = { meternumbers: { $in: meternumbers } };
+  if (excludeUserId) query._id = { $ne: excludeUserId };
+  const users = await User.find(query).select("meternumbers");
+  const requested = new Set(meternumbers);
+  return [...new Set(users.flatMap((user) => user.meternumbers).filter((value) => requested.has(value)))];
+}
+
 router.get("/me", verifyToken, async (req, res) => {
   try {
     const user = await User.findById(req.userId).select(
@@ -49,20 +70,18 @@ router.put("/me/meternumbers", verifyToken, async (req, res) => {
       return sendError(res, 400, "VALIDATION_ERROR", "Provide only the meternumbers array");
     }
 
-    if (!Array.isArray(req.body.meternumbers)) {
-      return sendError(res, 400, "VALIDATION_ERROR", "meternumbers must be an array of strings");
-    }
-
-    const meternumbers = req.body.meternumbers.map((value) =>
-      typeof value === "string" ? value.trim() : ""
-    );
-    if (meternumbers.some((value) => !value)) {
-      return sendError(res, 400, "VALIDATION_ERROR", "Each meternumbers entry must be a non-empty string");
-    }
+    const normalized = normalizeMeterNumbers(req.body.meternumbers);
+    if (normalized.error) return sendError(res, 400, "VALIDATION_ERROR", normalized.error);
+    const { meternumbers } = normalized;
 
     const user = await User.findById(req.userId);
     if (!user) {
       return sendError(res, 404, "USER_NOT_FOUND", "User account was not found");
+    }
+
+    const conflicts = await meterNumbersInUse(meternumbers, user._id);
+    if (conflicts.length) {
+      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
     }
 
     user.meternumbers = meternumbers;
@@ -74,6 +93,9 @@ router.put("/me/meternumbers", verifyToken, async (req, res) => {
       meternumbers: user.meternumbers,
     });
   } catch (err) {
+    if (err.code === 11000) {
+      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered");
+    }
     console.error(err);
     return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
@@ -177,17 +199,9 @@ router.patch("/me", verifyToken, async (req, res) => {
     }
 
     if (Object.hasOwn(req.body, "meternumbers")) {
-      const values = req.body.meternumbers;
-      if (!Array.isArray(values)) {
-        errors.push("meternumbers must be an array of strings");
-      } else {
-        const meternumbers = values.map((value) => typeof value === "string" ? value.trim() : "");
-        if (meternumbers.some((value) => !value)) {
-          errors.push("each meternumbers entry must be a non-empty string");
-        } else {
-          updates.meternumbers = meternumbers;
-        }
-      }
+      const normalized = normalizeMeterNumbers(req.body.meternumbers);
+      if (normalized.error) errors.push(normalized.error);
+      else updates.meternumbers = normalized.meternumbers;
     }
 
     if (Object.hasOwn(req.body, "platform")) {
@@ -201,6 +215,13 @@ router.patch("/me", verifyToken, async (req, res) => {
 
     if (errors.length > 0) {
       return sendError(res, 400, "VALIDATION_ERROR", "Please correct the profile fields", errors);
+    }
+
+    if (updates.meternumbers) {
+      const conflicts = await meterNumbersInUse(updates.meternumbers, user._id);
+      if (conflicts.length) {
+        return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
+      }
     }
 
     const duplicateConditions = [];
@@ -313,16 +334,9 @@ router.post("/", async (req, res) => {
     }
 
     if (req.body.meternumbers !== undefined) {
-      if (!Array.isArray(req.body.meternumbers)) {
-        errors.push("meternumbers must be an array of strings");
-      } else {
-        const meternumbers = req.body.meternumbers.map((value) => typeof value === "string" ? value.trim() : "");
-        if (meternumbers.some((value) => !value)) {
-          errors.push("each meternumbers entry must be a non-empty string");
-        } else {
-          profile.meternumbers = meternumbers;
-        }
-      }
+      const normalized = normalizeMeterNumbers(req.body.meternumbers);
+      if (normalized.error) errors.push(normalized.error);
+      else profile.meternumbers = normalized.meternumbers;
     }
 
     if (req.body.platform !== undefined) {
@@ -336,6 +350,13 @@ router.post("/", async (req, res) => {
 
     if (errors.length > 0) {
       return sendError(res, 400, "VALIDATION_ERROR", "Please correct the registration fields", errors);
+    }
+
+    if (profile.meternumbers) {
+      const conflicts = await meterNumbersInUse(profile.meternumbers);
+      if (conflicts.length) {
+        return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
+      }
     }
 
     // 2. Duplicate check (now includes username)
@@ -381,6 +402,9 @@ router.post("/", async (req, res) => {
       },
     });
   } catch (err) {
+    if (err.code === 11000) {
+      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered");
+    }
     console.error(err);
     return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
