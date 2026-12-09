@@ -31,7 +31,7 @@ async function meterNumbersInUse(meternumbers, excludeUserId) {
 router.get("/me", verifyToken, async (req, res) => {
   try {
     const user = await User.findById(req.userId).select(
-      "username email phone firstname lastname district_code location subscribed status meternumbers platform isVerified createdAt updatedAt"
+      "username email phone firstname lastname district location subscribed status meternumbers platform isVerified createdAt updatedAt"
     );
     if (!user) {
       return sendError(res, 404, "USER_NOT_FOUND", "User account was not found");
@@ -46,7 +46,7 @@ router.get("/me", verifyToken, async (req, res) => {
         phone: user.phone,
         firstname: user.firstname,
         lastname: user.lastname,
-        district_code: user.district_code,
+        district: user.district,
         location: user.location,
         subscribed: user.subscribed,
         status: user.status,
@@ -104,7 +104,7 @@ router.put("/me/meternumbers", verifyToken, async (req, res) => {
 router.patch("/me", verifyToken, async (req, res) => {
   try {
     const profileFields = [
-      "username", "email", "phone", "firstname", "lastname", "district_code",
+      "username", "email", "phone", "firstname", "lastname", "district",
       "location", "subscribed", "meternumbers", "platform",
     ];
     const allowedFields = [...profileFields, "deliveryMethod"];
@@ -173,7 +173,7 @@ router.patch("/me", verifyToken, async (req, res) => {
       }
     }
 
-    for (const field of ["district_code", "location"]) {
+    for (const field of ["district", "location"]) {
       if (Object.hasOwn(req.body, field)) {
         const rawValue = req.body[field];
         const value = typeof rawValue === "string"
@@ -256,7 +256,7 @@ router.patch("/me", verifyToken, async (req, res) => {
         phone: user.phone,
         firstname: user.firstname,
         lastname: user.lastname,
-        district_code: user.district_code,
+        district: user.district,
         location: user.location,
         subscribed: user.subscribed,
         status: user.status,
@@ -308,7 +308,7 @@ router.post("/", async (req, res) => {
       }
     }
 
-    for (const field of ["district_code", "location"]) {
+    for (const field of ["district", "location"]) {
       if (req.body[field] !== undefined) {
         const rawValue = req.body[field];
         const value = typeof rawValue === "string"
@@ -393,7 +393,7 @@ router.post("/", async (req, res) => {
         phone: user.phone,
         firstname: user.firstname,
         lastname: user.lastname,
-        district_code: user.district_code,
+        district: user.district,
         location: user.location,
         subscribed: user.subscribed,
         status: user.status,

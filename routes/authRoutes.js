@@ -51,6 +51,8 @@ router.post("/login", async (req, res) => {
         lastname: user.lastname,
         email: user.email,
         phone: user.phone,
+        district: user.district,
+        location: user.location,
       },
     });
   } catch (err) {
