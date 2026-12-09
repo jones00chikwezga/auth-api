@@ -6,11 +6,6 @@ const normalizePhone = require("../utils/normalizePhone");
 const verifyToken = require("../middleware/verifyToken");
 const sendError = require("../utils/sendError");
 const router = express.Router();
-const METER_CONFLICT_MESSAGE = "One or more meter numbers could not be added. Check the entries or contact support.";
-
-function isMeterNumberDuplicateError(err) {
-  return Boolean(err.keyPattern?.meternumbers || err.message?.includes("meternumbers_1"));
-}
 
 function normalizeMeterNumbers(values) {
   if (!Array.isArray(values)) return { error: "meternumbers must be an array of 11-digit strings" };
@@ -86,7 +81,7 @@ router.put("/me/meternumbers", verifyToken, async (req, res) => {
 
     const conflicts = await meterNumbersInUse(meternumbers, user._id);
     if (conflicts.length) {
-      return sendError(res, 409, "RESOURCE_CONFLICT", METER_CONFLICT_MESSAGE);
+      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
     }
 
     user.meternumbers = meternumbers;
@@ -99,7 +94,7 @@ router.put("/me/meternumbers", verifyToken, async (req, res) => {
     });
   } catch (err) {
     if (err.code === 11000) {
-      return sendError(res, 409, "RESOURCE_CONFLICT", METER_CONFLICT_MESSAGE);
+      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered");
     }
     console.error(err);
     return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
@@ -225,7 +220,7 @@ router.patch("/me", verifyToken, async (req, res) => {
     if (updates.meternumbers) {
       const conflicts = await meterNumbersInUse(updates.meternumbers, user._id);
       if (conflicts.length) {
-        return sendError(res, 409, "RESOURCE_CONFLICT", METER_CONFLICT_MESSAGE);
+        return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
       }
     }
 
@@ -360,7 +355,7 @@ router.post("/", async (req, res) => {
     if (profile.meternumbers) {
       const conflicts = await meterNumbersInUse(profile.meternumbers);
       if (conflicts.length) {
-        return sendError(res, 409, "RESOURCE_CONFLICT", METER_CONFLICT_MESSAGE);
+        return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
       }
     }
 
@@ -408,9 +403,7 @@ router.post("/", async (req, res) => {
     });
   } catch (err) {
     if (err.code === 11000) {
-      return sendError(res, 409, "RESOURCE_CONFLICT", isMeterNumberDuplicateError(err)
-        ? METER_CONFLICT_MESSAGE
-        : "Username, email or phone already registered");
+      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered");
     }
     console.error(err);
     return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
