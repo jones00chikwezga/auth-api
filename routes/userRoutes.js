@@ -19,15 +19,6 @@ function normalizeMeterNumbers(values) {
   return { meternumbers };
 }
 
-async function meterNumbersInUse(meternumbers, excludeUserId) {
-  if (meternumbers.length === 0) return [];
-  const query = { meternumbers: { $in: meternumbers } };
-  if (excludeUserId) query._id = { $ne: excludeUserId };
-  const users = await User.find(query).select("meternumbers");
-  const requested = new Set(meternumbers);
-  return [...new Set(users.flatMap((user) => user.meternumbers).filter((value) => requested.has(value)))];
-}
-
 router.get("/me", verifyToken, async (req, res) => {
   try {
     const user = await User.findById(req.userId).select(
@@ -81,11 +72,6 @@ router.put("/me/meternumbers", verifyToken, async (req, res) => {
       return sendError(res, 404, "USER_NOT_FOUND", "User account was not found");
     }
 
-    const conflicts = await meterNumbersInUse(meternumbers, user._id);
-    if (conflicts.length) {
-      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
-    }
-
     user.meternumbers = meternumbers;
     await user.save();
 
@@ -95,9 +81,53 @@ router.put("/me/meternumbers", verifyToken, async (req, res) => {
       meternumbers: user.meternumbers,
     });
   } catch (err) {
-    if (err.code === 11000) {
-      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered");
+    console.error(err);
+    return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
+  }
+});
+
+// Add meter numbers without replacing the user's existing list.
+router.patch("/me/meternumbers", verifyToken, async (req, res) => {
+  try {
+    const fields = Object.keys(req.body || {});
+    if (fields.length !== 1 || !["meternumber", "meternumbers"].includes(fields[0])) {
+      return sendError(res, 400, "VALIDATION_ERROR", "Provide only the meternumbers array");
     }
+
+    const submitted = req.body.meternumbers ?? req.body.meternumber;
+    if (submitted === undefined || (Array.isArray(submitted) && submitted.length === 0)) {
+      return sendError(res, 400, "VALIDATION_ERROR", "Provide at least one meter number");
+    }
+    const normalized = normalizeMeterNumbers(Array.isArray(submitted) ? submitted : [submitted]);
+    if (normalized.error) return sendError(res, 400, "VALIDATION_ERROR", normalized.error);
+    const { meternumbers } = normalized;
+
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return sendError(res, 404, "USER_NOT_FOUND", "User account was not found");
+    }
+
+    const existingMeters = new Set(user.meternumbers);
+    const alreadyRegistered = meternumbers.filter((number) => existingMeters.has(number));
+    if (alreadyRegistered.length) {
+      return sendError(
+        res,
+        409,
+        "RESOURCE_CONFLICT",
+        "One or more meter numbers are already registered to your account",
+        alreadyRegistered
+      );
+    }
+
+    user.meternumbers.push(...meternumbers);
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Meter numbers added successfully",
+      meternumbers: user.meternumbers,
+    });
+  } catch (err) {
     console.error(err);
     return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");
   }
@@ -235,13 +265,6 @@ router.patch("/me", verifyToken, async (req, res) => {
 
     if (errors.length > 0) {
       return sendError(res, 400, "VALIDATION_ERROR", "Please correct the profile fields", errors);
-    }
-
-    if (updates.meternumbers) {
-      const conflicts = await meterNumbersInUse(updates.meternumbers, user._id);
-      if (conflicts.length) {
-        return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
-      }
     }
 
     const duplicateConditions = [];
@@ -392,13 +415,6 @@ router.post("/", async (req, res) => {
       return sendError(res, 400, "VALIDATION_ERROR", "Please correct the registration fields", errors);
     }
 
-    if (profile.meternumbers) {
-      const conflicts = await meterNumbersInUse(profile.meternumbers);
-      if (conflicts.length) {
-        return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered", conflicts);
-      }
-    }
-
     // 2. Duplicate check (now includes username)
     const existing = await User.findOne({
       $or: [
@@ -445,7 +461,7 @@ router.post("/", async (req, res) => {
     });
   } catch (err) {
     if (err.code === 11000) {
-      return sendError(res, 409, "RESOURCE_CONFLICT", "One or more meter numbers are already registered");
+      return sendError(res, 409, "RESOURCE_CONFLICT", "Username, email or phone already registered");
     }
     console.error(err);
     return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Server error");

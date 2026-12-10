@@ -21,8 +21,4 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// A meter may belong to only one user. The registration/update handlers also
-// validate format and report conflicts before MongoDB enforces this index.
-userSchema.index({ meternumbers: 1 }, { unique: true, sparse: true });
-
 module.exports = mongoose.model("User", userSchema);
