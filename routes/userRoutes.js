@@ -22,7 +22,7 @@ function normalizeMeterNumbers(values) {
 router.get("/me", verifyToken, async (req, res) => {
   try {
     const user = await User.findById(req.userId).select(
-      "username email phone firstname lastname district location pushToken deviceType subscribed status meternumbers platform isVerified createdAt updatedAt"
+      "username email phone firstname lastname gender district location pushToken deviceType subscribed status meternumbers platform isVerified createdAt updatedAt"
     );
     if (!user) {
       return sendError(res, 404, "USER_NOT_FOUND", "User account was not found");
@@ -37,6 +37,7 @@ router.get("/me", verifyToken, async (req, res) => {
         phone: user.phone,
         firstname: user.firstname,
         lastname: user.lastname,
+        gender: user.gender,
         district: user.district,
         location: user.location,
         pushToken: user.pushToken,
@@ -136,7 +137,7 @@ router.patch("/me/meternumbers", verifyToken, async (req, res) => {
 router.patch("/me", verifyToken, async (req, res) => {
   try {
     const profileFields = [
-      "username", "email", "phone", "firstname", "lastname", "district",
+      "username", "email", "phone", "firstname", "lastname", "gender", "district",
       "location", "pushToken", "deviceType", "subscribed", "meternumbers", "platform",
     ];
     const allowedFields = [...profileFields, "deliveryMethod"];
@@ -194,7 +195,7 @@ router.patch("/me", verifyToken, async (req, res) => {
       }
     }
 
-    for (const field of ["firstname", "lastname"]) {
+    for (const field of ["firstname", "lastname", "gender"]) {
       if (Object.hasOwn(req.body, field)) {
         const value = typeof req.body[field] === "string" ? req.body[field].trim() : "";
         if (!value || value.length > 60) {
@@ -299,6 +300,7 @@ router.patch("/me", verifyToken, async (req, res) => {
         phone: user.phone,
         firstname: user.firstname,
         lastname: user.lastname,
+        gender: user.gender,
         district: user.district,
         location: user.location,
         pushToken: user.pushToken,
@@ -342,7 +344,7 @@ router.post("/", async (req, res) => {
     if (!normalizedPhone) errors.push("a valid phone number is required (e.g. 0888345995 or +265888345995)");    if (!password || password.length < 8) errors.push("password must be at least 8 characters");
 
     const profile = {};
-    for (const field of ["firstname", "lastname"]) {
+    for (const field of ["firstname", "lastname", "gender"]) {
       if (req.body[field] !== undefined) {
         const value = typeof req.body[field] === "string" ? req.body[field].trim() : "";
         if (!value || value.length > 60) {
@@ -449,6 +451,7 @@ router.post("/", async (req, res) => {
         phone: user.phone,
         firstname: user.firstname,
         lastname: user.lastname,
+        gender: user.gender,
         district: user.district,
         location: user.location,
         pushToken: user.pushToken,

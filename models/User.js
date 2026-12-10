@@ -7,6 +7,7 @@ const userSchema = new mongoose.Schema(
     phone:    { type: String, required: true, unique: true, trim: true },
     firstname: { type: String, trim: true },
     lastname: { type: String, trim: true },
+    gender: { type: String, trim: true },
     district: { type: String, trim: true },
     location: { type: String, trim: true },
     pushToken: { type: String, trim: true },
