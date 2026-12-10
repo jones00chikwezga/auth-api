@@ -8,8 +8,8 @@ const sendError = require("./utils/sendError");
 const app = express();
 app.use(express.json());
 
-app.use("/users", userRoutes); // all routes in userRoutes start with /users
-app.use("/auth", authRoutes); // lets Express read JSON request bodies
+app.use("/users", userRoutes);
+app.use("/auth", authRoutes);
 
 app.use((req, res) => {
   return sendError(res, 404, "ROUTE_NOT_FOUND", "Requested route was not found");

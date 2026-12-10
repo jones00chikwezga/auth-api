@@ -31,7 +31,7 @@ async function meterNumbersInUse(meternumbers, excludeUserId) {
 router.get("/me", verifyToken, async (req, res) => {
   try {
     const user = await User.findById(req.userId).select(
-      "username email phone firstname lastname district location subscribed status meternumbers platform isVerified createdAt updatedAt"
+      "username email phone firstname lastname district location pushToken deviceType subscribed status meternumbers platform isVerified createdAt updatedAt"
     );
     if (!user) {
       return sendError(res, 404, "USER_NOT_FOUND", "User account was not found");
@@ -48,6 +48,8 @@ router.get("/me", verifyToken, async (req, res) => {
         lastname: user.lastname,
         district: user.district,
         location: user.location,
+        pushToken: user.pushToken,
+        deviceType: user.deviceType,
         subscribed: user.subscribed,
         status: user.status,
         meternumbers: user.meternumbers,
@@ -105,7 +107,7 @@ router.patch("/me", verifyToken, async (req, res) => {
   try {
     const profileFields = [
       "username", "email", "phone", "firstname", "lastname", "district",
-      "location", "subscribed", "meternumbers", "platform",
+      "location", "pushToken", "deviceType", "subscribed", "meternumbers", "platform",
     ];
     const allowedFields = [...profileFields, "deliveryMethod"];
     const fields = Object.keys(req.body || {});
@@ -189,6 +191,24 @@ router.patch("/me", verifyToken, async (req, res) => {
       }
     }
 
+    if (Object.hasOwn(req.body, "pushToken")) {
+      const pushToken = typeof req.body.pushToken === "string" ? req.body.pushToken.trim() : "";
+      if (!pushToken || pushToken.length > 4096) {
+        errors.push("pushToken must be a non-empty string of at most 4096 characters");
+      } else {
+        updates.pushToken = pushToken;
+      }
+    }
+
+    if (Object.hasOwn(req.body, "deviceType")) {
+      const deviceType = typeof req.body.deviceType === "string" ? req.body.deviceType.trim().toLowerCase() : "";
+      if (!["ios", "android", "web"].includes(deviceType)) {
+        errors.push("deviceType must be ios, android, or web");
+      } else {
+        updates.deviceType = deviceType;
+      }
+    }
+
     if (Object.hasOwn(req.body, "subscribed")) {
       const value = req.body.subscribed;
       if (![true, false, 0, 1].includes(value)) {
@@ -258,6 +278,8 @@ router.patch("/me", verifyToken, async (req, res) => {
         lastname: user.lastname,
         district: user.district,
         location: user.location,
+        pushToken: user.pushToken,
+        deviceType: user.deviceType,
         subscribed: user.subscribed,
         status: user.status,
         meternumbers: user.meternumbers,
@@ -321,6 +343,24 @@ router.post("/", async (req, res) => {
         } else {
           profile[field] = value;
         }
+      }
+    }
+
+    if (req.body.pushToken !== undefined) {
+      const pushToken = typeof req.body.pushToken === "string" ? req.body.pushToken.trim() : "";
+      if (!pushToken || pushToken.length > 4096) {
+        errors.push("pushToken must be a non-empty string of at most 4096 characters");
+      } else {
+        profile.pushToken = pushToken;
+      }
+    }
+
+    if (req.body.deviceType !== undefined) {
+      const deviceType = typeof req.body.deviceType === "string" ? req.body.deviceType.trim().toLowerCase() : "";
+      if (!["ios", "android", "web"].includes(deviceType)) {
+        errors.push("deviceType must be ios, android, or web");
+      } else {
+        profile.deviceType = deviceType;
       }
     }
 
@@ -395,6 +435,8 @@ router.post("/", async (req, res) => {
         lastname: user.lastname,
         district: user.district,
         location: user.location,
+        pushToken: user.pushToken,
+        deviceType: user.deviceType,
         subscribed: user.subscribed,
         status: user.status,
         meternumbers: user.meternumbers,

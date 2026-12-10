@@ -9,6 +9,8 @@ const userSchema = new mongoose.Schema(
     lastname: { type: String, trim: true },
     district: { type: String, trim: true },
     location: { type: String, trim: true },
+    pushToken: { type: String, trim: true },
+    deviceType: { type: String, enum: ["ios", "android", "web"], lowercase: true, trim: true },
     subscribed: { type: Number, enum: [0, 1], default: 0 },
     status: { type: Boolean, default: true },
     meternumbers: { type: [String], default: [] },

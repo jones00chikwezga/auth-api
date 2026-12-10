@@ -53,6 +53,8 @@ router.post("/login", async (req, res) => {
         phone: user.phone,
         district: user.district,
         location: user.location,
+        pushToken: user.pushToken,
+        deviceType: user.deviceType,
       },
     });
   } catch (err) {
