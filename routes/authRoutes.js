@@ -10,6 +10,7 @@ const verifyToken = require("../middleware/verifyToken");
 const issueOtp = require("../utils/issueOtp");
 const normalizePhone = require("../utils/normalizePhone");
 const sendError = require("../utils/sendError");
+const logSecurityEvent = require("../utils/logSecurityEvent");
 
 router.post("/login", async (req, res) => {
   try {
@@ -94,8 +95,9 @@ router.post("/forgot-password", async (req, res) => {
     });
 
     // 3. If the user exists, create and "send" an OTP
-        if (user) {
+    if (user) {
       await issueOtp(user, "reset_password", "Your password reset code", deliveryMethod);
+      await logSecurityEvent(user._id, "password_reset_requested");
     }
 
     // 4. Same response whether or not the user exists
@@ -129,7 +131,11 @@ router.post("/reset-password", async (req, res) => {
     // 3. Find that user's OTP record
 const otpRecord = user ? await Otp.findOne({ userId: user._id, purpose: "reset_password" }) : null;
     // One generic error for every failure, so nothing leaks
-    const invalid = () => sendError(res, 400, "OTP_INVALID_OR_EXPIRED", "Invalid or expired OTP");
+    const invalid = async () => {
+      // Only link failures to a customer when the account exists; keep unknown-user responses private.
+      if (user) await logSecurityEvent(user._id, "password_reset_failed");
+      return sendError(res, 400, "OTP_INVALID_OR_EXPIRED", "Invalid or expired OTP");
+    };
 
     if (!user || !otpRecord) return invalid();
 
@@ -153,6 +159,8 @@ const otpRecord = user ? await Otp.findOne({ userId: user._id, purpose: "reset_p
 
     otpRecord.used = true;
     await otpRecord.save();
+
+    await logSecurityEvent(user._id, "password_reset_completed");
 
     return res.status(200).json({
       success: true,
@@ -193,6 +201,8 @@ router.post("/change-password", verifyToken, async (req, res) => {
     // 4. Save the new password
     user.passwordHash = await bcrypt.hash(newPassword, 10);
     await user.save();
+
+    await logSecurityEvent(user._id, "password_changed");
 
     // 5. Optional: email the owner so they notice if it wasn't them
     try {

@@ -14,6 +14,7 @@ const userSchema = new mongoose.Schema(
     deviceType: { type: String, enum: ["ios", "android", "web"], lowercase: true, trim: true },
     subscribed: { type: Number, enum: [0, 1], default: 0 },
     status: { type: Boolean, default: true },
+    role: { type: String, enum: ["customer", "admin"], default: "customer" },
     meternumbers: { type: [String], default: [] },
     platform: { type: String, trim: true },
     passwordHash: { type: String, required: true },

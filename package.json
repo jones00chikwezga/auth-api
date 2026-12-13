@@ -5,7 +5,9 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "promote-admin": "node scripts/promoteAdmin.js",
+    "demote-admin": "node scripts/demoteAdmin.js"
   },
   "keywords": [],
   "type": "commonjs",

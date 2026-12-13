@@ -3,6 +3,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const userRoutes = require("./routes/userRoutes");
 const authRoutes = require("./routes/authRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 const sendError = require("./utils/sendError");
 
 const app = express();
@@ -10,6 +11,7 @@ app.use(express.json());
 
 app.use("/users", userRoutes);
 app.use("/auth", authRoutes);
+app.use("/admin", adminRoutes);
 
 app.use((req, res) => {
   return sendError(res, 404, "ROUTE_NOT_FOUND", "Requested route was not found");
